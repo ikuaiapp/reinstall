@@ -16,6 +16,7 @@ class NetworkProfile:
     address: str
     prefix: int
     gateway: str
+    mtu: int | None = None
 
 
 def select_network(addresses, routes, *, allow_test_ip=False, allow_cloud_nat_dhcp=False,
@@ -69,7 +70,9 @@ def select_network(addresses, routes, *, allow_test_ip=False, allow_cloud_nat_dh
         if dynamic != dhcp_route:
             raise ValueError("DHCP/static source network state is ambiguous")
         mode = "dhcp" if dhcp_route else "static"
-    return NetworkProfile(mac, mode, str(local), prefix, str(gateway))
+    raw_mtu = interface.get("mtu")
+    mtu = raw_mtu if isinstance(raw_mtu, int) and 576 <= raw_mtu < 1500 else None
+    return NetworkProfile(mac, mode, str(local), prefix, str(gateway), mtu=mtu)
 
 
 def provision_database(path, profile, password_md5, http_port=88, https_port=448):
@@ -90,15 +93,18 @@ def provision_database(path, profile, password_md5, http_port=88, https_port=448
     try:
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("source config.db failed integrity check")
+        wan_cols = {row[1] for row in con.execute("PRAGMA table_info(wan_config)")}
         with con:
-            updates = (
+            updates = [
                 ("UPDATE wan_config SET bandif=?,internet=?,ip_mask=?,gateway=?,default_route=0 WHERE name='wan1'",
                  (profile.mac, 1 if profile.mode == "dhcp" else 0, ip_mask, gateway)),
                 ("UPDATE lan_config SET bandif=?,bandflag='' WHERE name='lan1'", (LAN_UNBOUND,)),
                 ("UPDATE remote_control SET open_wanweb=1,open_sshd=1,sshd_port=22,force_https=0,http_port=?,https_port=? WHERE id=1",
                  (http_port, https_port)),
                 ("UPDATE webuser SET passwd=? WHERE username='admin' AND enabled='yes'", (password_md5,)),
-            )
+            ]
+            if profile.mtu is not None and "mtu" in wan_cols:
+                updates.append(("UPDATE wan_config SET mtu=? WHERE name='wan1'", (profile.mtu,)))
             for statement, args in updates:
                 if con.execute(statement, args).rowcount != 1:
                     raise ValueError(f"unexpected config row count: {statement.split()[1]}")

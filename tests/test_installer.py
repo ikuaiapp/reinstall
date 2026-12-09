@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import install
 from install import (confirmed_ifupdown_dhcp, confirmed_ifupdown_static, execute, has_rescue_memory,
                      image_from_manifest, preflight, require_web_password,
-                     select_disk, validate_web_password, verify_oracle_nat, verify_tencent_nat)
+                     select_disk, validate_web_password, verify_generic_nat, verify_oracle_nat, verify_tencent_nat)
 from stage_rescue import patch_reinstall, patch_trans, stage
 
 
@@ -109,7 +109,7 @@ class InstallerTests(unittest.TestCase):
         recorded = {}
         argv = [
             "install.py",
-            "--manifest-url", "https://github.com/ikuaiapp/reinstall/releases/download/v0.03/ikuai-cloud-v1-manifest.json",
+            "--manifest-url", "https://github.com/ikuaiapp/reinstall/releases/download/v0.04/ikuai-cloud-v1-manifest.json",
             "--manifest-sha256", "c" * 64,
             "--password", "MyPass@123",
             "--execute",
@@ -124,7 +124,19 @@ class InstallerTests(unittest.TestCase):
             install.main()
         self.assertEqual(recorded["password"], "MyPass@123")
         self.assertEqual(install.BOOT_PAYLOAD_SHA256,
-                         "a9f74d485d6ff69d872e71279fd3625b14cc921bfe18168fba8185635a9b15b8")
+                         "8f3a4e70ec5cf1d928c2c77f031ac1477929e08362d98a023d08da446bf916d5")
+
+    def test_generic_nat_verifies_static_config_and_egress(self):
+        network = {"mac": "52:54:00:00:0e:00", "mode": "static",
+                   "address": "10.5.70.2", "prefix": 24, "gateway": "10.5.70.1", "mtu": 1450}
+        with patch("install.external_ipv4", return_value="198.51.100.130"), \
+             patch("install.confirmed_ifupdown_static", return_value=True):
+            self.assertEqual(verify_generic_nat(network, "198.51.100.130", "ens17"), "198.51.100.130")
+            with self.assertRaisesRegex(ValueError, "egress"):
+                verify_generic_nat(network, "198.51.100.131", "ens17")
+            with patch("install.confirmed_ifupdown_static", return_value=False):
+                with self.assertRaisesRegex(ValueError, "static source"):
+                    verify_generic_nat(network, "198.51.100.130", "ens17")
 
     def test_ikuai_rescue_pins_matching_alpine_boot_files(self):
         source = (Path(__file__).resolve().parents[1] / "vendor/reinstall.sh").read_text()

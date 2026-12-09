@@ -87,6 +87,13 @@ class NetworkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "prefix"):
             select_network(self.addresses, self.routes, allow_test_ip=True)
 
+    def test_sub_1500_mtu_is_preserved_in_network_profile(self):
+        self.addresses[0]["mtu"] = 1450
+        got = select_network(self.addresses, self.routes, allow_test_ip=True)
+        self.assertEqual(got.mtu, 1450)
+        self.addresses[0]["mtu"] = 1500
+        self.assertIsNone(select_network(self.addresses, self.routes, allow_test_ip=True).mtu)
+
 
 class ConfigTests(unittest.TestCase):
     def test_only_expected_rows_change(self):

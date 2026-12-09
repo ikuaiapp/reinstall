@@ -214,13 +214,25 @@ def confirmed_ifupdown_static(dev, address, prefix, gateway, config=None):
         return False
 
 
+def verify_generic_nat(network, expected_public_ip, dev=None):
+    expected = ipaddress.IPv4Address(expected_public_ip)
+    if not is_public_ipv4(expected) or network["mode"] not in ("dhcp", "static"):
+        raise ValueError("generic NAT requires a public IP and known WAN mode")
+    if network["mode"] == "static" and not confirmed_ifupdown_static(
+            dev, network["address"], network["prefix"], network["gateway"]):
+        raise ValueError("generic NAT static source config does not match the current WAN")
+    if external_ipv4() != str(expected):
+        raise ValueError("generic NAT public egress does not match the expected public IP")
+    return str(expected)
+
+
 def preflight(*, allow_test_ip=False, tencent_nat_public_ip=None,
-              oracle_nat_public_ip=None):
+              oracle_nat_public_ip=None, nat_public_ip=None):
     if os.uname().machine != "x86_64" or sys.platform != "linux":
         raise ValueError("only x86-64 Linux sources are supported")
     if not has_rescue_memory(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")):
         raise ValueError("rescue stage requires at least 896 MiB of usable physical RAM")
-    if tencent_nat_public_ip and oracle_nat_public_ip:
+    if sum(bool(x) for x in (tencent_nat_public_ip, oracle_nat_public_ip, nat_public_ip)) > 1:
         raise ValueError("select only one cloud NAT provider")
     if Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
         raise ValueError("run on the VPS host, not inside a container")
@@ -228,16 +240,18 @@ def preflight(*, allow_test_ip=False, tencent_nat_public_ip=None,
     addresses = command_json("ip", "-j", "addr", "show")
     routes = command_json("ip", "-j", "-4", "route", "show", "default")
     route_dev = next((route.get("dev") for route in routes if route.get("dst") == "default"), None)
+    any_nat = bool(tencent_nat_public_ip or oracle_nat_public_ip or nat_public_ip)
     network = select_network(addresses, routes, allow_test_ip=allow_test_ip,
-                             allow_cloud_nat_dhcp=bool(tencent_nat_public_ip or oracle_nat_public_ip),
-                             allow_cloud_nat_static=bool(oracle_nat_public_ip),
-                             dhcp_source_confirmed=(bool(tencent_nat_public_ip or oracle_nat_public_ip) and
-                                                    confirmed_ifupdown_dhcp(route_dev)))
+                             allow_cloud_nat_dhcp=any_nat,
+                             allow_cloud_nat_static=bool(oracle_nat_public_ip or nat_public_ip),
+                             dhcp_source_confirmed=(any_nat and confirmed_ifupdown_dhcp(route_dev)))
     public_ip = None
     if tencent_nat_public_ip:
         public_ip = verify_tencent_nat(vars(network), tencent_nat_public_ip)
     elif oracle_nat_public_ip:
         public_ip = verify_oracle_nat(vars(network), oracle_nat_public_ip, route_dev)
+    elif nat_public_ip:
+        public_ip = verify_generic_nat(vars(network), nat_public_ip, route_dev)
     elif not allow_test_ip:
         public_ip = external_ipv4()
         if public_ip != network.address:
@@ -253,7 +267,8 @@ def preflight(*, allow_test_ip=False, tencent_nat_public_ip=None,
     return {"boot_mode": mode, "disk": disk, "disk_bytes": size,
             "nic": dev, "network": vars(network), "public_ip": public_ip,
             "provider": ("tencent-nat" if tencent_nat_public_ip else
-                         "oracle-nat" if oracle_nat_public_ip else "direct")}
+                         "oracle-nat" if oracle_nat_public_ip else
+                         "generic-nat" if nat_public_ip else "direct")}
 
 
 def load_manifest(url, expected_sha256):
@@ -335,7 +350,7 @@ def require_web_password(explicit_password=None):
     return first
 
 
-BOOT_PAYLOAD_SHA256 = "a9f74d485d6ff69d872e71279fd3625b14cc921bfe18168fba8185635a9b15b8"
+BOOT_PAYLOAD_SHA256 = "8f3a4e70ec5cf1d928c2c77f031ac1477929e08362d98a023d08da446bf916d5"
 BOOT_PAYLOAD_SIZE = 52428800
 
 
@@ -436,9 +451,12 @@ def main():
                         help="opt in to Tencent Cloud DHCP/NAT after metadata and public IP checks")
     parser.add_argument("--oracle-nat-public-ip",
                         help="opt in to Oracle Cloud DHCP/NAT after VNIC metadata and public egress checks")
+    parser.add_argument("--nat-public-ip",
+                        help="opt in to generic cloud 1:1 NAT (private static/DHCP NIC) after egress and config checks")
     args = parser.parse_args()
     preview = preflight(tencent_nat_public_ip=args.tencent_nat_public_ip,
-                        oracle_nat_public_ip=args.oracle_nat_public_ip)
+                        oracle_nat_public_ip=args.oracle_nat_public_ip,
+                        nat_public_ip=args.nat_public_ip)
     manifest = load_manifest(args.manifest_url, args.manifest_sha256)
     image_url, image = image_from_manifest(args.manifest_url, manifest, preview["boot_mode"])
     print(json.dumps({"preflight": preview, "image": image_url,

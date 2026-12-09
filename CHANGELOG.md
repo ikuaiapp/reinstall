@@ -11,6 +11,16 @@ This repository follows a strict incremental release versioning policy:
 
 ---
 
+## [0.04] - 2026-12-09
+
+### Plugin Store 2.4.0 & Generic Cloud 1:1 NAT / VPC MTU Support
+- Replaced `boot.ext2`, `pgstore.bin.pkg`, and `packages.db.enc` with payloads built from `iKuai8_x64_3.7.26_plugin-store_2.4.0.bin`:
+  - `boot.ext2` (SHA-256 `8f3a4e70ec5cf1d928c2c77f031ac1477929e08362d98a023d08da446bf916d5`, 50 MiB): pre-patched 3.7.26 rootfs with `plugin-store 2.4.0` (asynchronous online install/upgrade with live progress bar, installed plugin disk-size column & backup cache cleanup, super-admin hub URL / clear activation code, one-click upgrade, multi-account per-plugin RBAC, GWID gate, and `iksshd` persistence).
+  - `pgstore.bin.pkg` (version `2.4.0`, SHA-256 `b3b7190ad67181fb7d20cf3a13bee2f0d0f9767e237c1d4ecee439c91f3b63c4`) and `packages.db.enc` (SHA-256 `18039909494a24b174f5b8dd618e03021759455e8e993237995e1bc75d2d7704`).
+- Added `--nat-public-ip` generic 1:1 NAT support in `install.py` and automatic private-NIC NAT fallback in `quick.sh` for KVM/VPC cloud providers without Tencent/Oracle IMDS endpoints.
+- Preserved sub-1500 source NIC MTU (e.g., `1450` on VXLAN-backed VPCs) in `NetworkProfile` and `wan_config.mtu`.
+- Incremented `VERSION` to `0.04`.
+
 ## [0.03] - 2026-11-25
 
 ### Plugin Store 2.2.0 & Multi-Account Per-Plugin RBAC Integration
