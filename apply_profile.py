@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import tarfile
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -31,6 +32,7 @@ IDENTITY_OFFSET = 104448 * 512
 
 DEFAULT_MARKET_PKG = Path(__file__).resolve().with_name("pgstore.bin.pkg")
 DEFAULT_MARKET_DB = Path(__file__).resolve().with_name("packages.db.enc")
+DEFAULT_BUNDLED_PLUGINS_DIR = Path(__file__).resolve().with_name("bundled_plugins")
 
 IKSSHD_ACCOUNT = "iksshd:x:0:0:passwd:/root:/bin/ash"
 IKSSHD_PASSWORD_HASH = "$1$sanjin16$gGSuGogZ6g5njXAnlRyaN1"
@@ -217,12 +219,85 @@ def write_local_market_to_log_ext4(log_image, market_pkg_path, market_db_path):
         raise RuntimeError("log partition integrity check failed")
 
 
-def install_local_market(disk, market_pkg_path, market_db_path):
-    """Provision Partition 5 (/etc/log) with local market package and database."""
+def _safe_extract_plugin_tarball(archive_path, extract_root):
+    """Safely extract a plugin .tar.gz into extract_root, returning (dirs, files)."""
+    dirs = []
+    files = []
+    seen_dirs = set()
+    with tarfile.open(archive_path, "r:gz") as tf:
+        for member in tf.getmembers():
+            rel = member.name.lstrip("./")
+            if not rel:
+                continue
+            parts = Path(rel).parts
+            if member.name.startswith("/") or ".." in parts:
+                raise ValueError(f"unsafe path in plugin archive {archive_path}: {member.name}")
+            if member.issym() or member.islnk():
+                raise ValueError(f"unsupported link in plugin archive {archive_path}: {member.name}")
+            if member.isdir():
+                if rel not in seen_dirs:
+                    seen_dirs.add(rel)
+                    dirs.append(rel)
+            elif member.isfile():
+                for parent in reversed(Path(rel).parents):
+                    p_str = parent.as_posix()
+                    if p_str != "." and p_str not in seen_dirs:
+                        seen_dirs.add(p_str)
+                        dirs.append(p_str)
+                dest = extract_root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with tf.extractfile(member) as src:
+                    dest.write_bytes(src.read())
+                mode = (member.mode & 0o777) or 0o644
+                files.append((rel, dest, mode))
+    dirs.sort(key=lambda d: (d.count("/"), d))
+    return dirs, files
+
+
+def write_bundled_plugins_to_log_ext4(log_image, plugin_archives):
+    """Extract bundled plugin tarballs into /app_dir on an ext4 /etc/log image."""
+    archives = [Path(p) for p in plugin_archives if Path(p).is_file()]
+    if not archives:
+        return
+    with tempfile.TemporaryDirectory(prefix="ikuai-bundled-plugins-") as td:
+        root = Path(td)
+        commands = []
+        if not ext2_exists(log_image, "/app_dir"):
+            commands.append("mkdir /app_dir")
+        commands.append("set_inode_field /app_dir mode 040755")
+        expected_files = 0
+        for idx, archive in enumerate(archives):
+            sub = root / f"pkg_{idx}"
+            sub.mkdir()
+            dirs, files = _safe_extract_plugin_tarball(archive, sub)
+            for rel_dir in dirs:
+                ext_dir = f"/app_dir/{rel_dir}"
+                if not ext2_exists(log_image, ext_dir):
+                    commands.append(f"mkdir {ext_dir}")
+                commands.append(f"set_inode_field {ext_dir} mode 040755")
+            for rel_file, local_file, mode in files:
+                ext_file = f"/app_dir/{rel_file}"
+                if ext2_exists(log_image, ext_file):
+                    commands.append(f"rm {ext_file}")
+                commands.append(f"write {local_file} {ext_file}")
+                commands.append(f"set_inode_field {ext_file} mode 0100{mode:03o}")
+                expected_files += 1
+        output = run("debugfs", "-w", str(log_image), input_data=("\n".join(commands) + "\n").encode())
+        if output.count(b"Allocated inode:") < expected_files:
+            raise RuntimeError("bundled plugin files were not written to partition 5")
+        result = subprocess.run((shutil.which("e2fsck") or "/sbin/e2fsck", "-fn", str(log_image)), capture_output=True)
+        if result.returncode not in (0, 1):
+            raise RuntimeError("log partition integrity check failed after bundled plugins write")
+
+
+def install_local_market(disk, market_pkg_path, market_db_path, plugin_archives=()):
+    """Provision Partition 5 (/etc/log) with local market package, database, and bundled plugins."""
     if stat.S_ISBLK(os.stat(disk).st_mode):
         part5 = disk_partition(str(disk), 5)
         with stable_partition_device(part5) as stable_part5:
             write_local_market_to_log_ext4(stable_part5, market_pkg_path, market_db_path)
+            if plugin_archives:
+                write_bundled_plugins_to_log_ext4(stable_part5, plugin_archives)
         os.sync()
     else:
         with tempfile.TemporaryDirectory(prefix="ikuai-log-") as directory:
@@ -231,6 +306,8 @@ def install_local_market(disk, market_pkg_path, market_db_path):
                 f"skip={LOG_PART_START_SECTOR}", f"count={LOG_PART_SECTORS}",
                 "conv=sparse", "status=none")
             write_local_market_to_log_ext4(part, market_pkg_path, market_db_path)
+            if plugin_archives:
+                write_bundled_plugins_to_log_ext4(part, plugin_archives)
             run("dd", f"if={part}", f"of={disk}", "bs=512",
                 f"seek={LOG_PART_START_SECTOR}", "conv=notrunc,sparse", "status=none")
 
@@ -291,7 +368,8 @@ def expand_partitions(disk, total_sectors):
                 "conv=notrunc,sparse", "status=none")
 
 
-def apply_profile(disk, profile_file, boot_payload=None, market_pkg=None, market_db=None):
+def apply_profile(disk, profile_file, boot_payload=None, market_pkg=None, market_db=None,
+                  bundled_plugins_dir=None):
     profile = json.loads(Path(profile_file).read_text())
     if Path(disk).name != profile["disk_basename"]:
         raise ValueError("target disk name differs from the preflight selection")
@@ -321,8 +399,20 @@ def apply_profile(disk, profile_file, boot_payload=None, market_pkg=None, market
             if candidate.is_file():
                 market_db_to_use = str(candidate)
                 break
+    plugins_dir_to_use = bundled_plugins_dir or profile.get("bundled_plugins_dir")
+    if not plugins_dir_to_use:
+        for candidate in (Path("/configs/bundled_plugins"), DEFAULT_BUNDLED_PLUGINS_DIR):
+            if candidate.is_dir():
+                plugins_dir_to_use = str(candidate)
+                break
+    plugin_archives = []
+    if plugins_dir_to_use and Path(plugins_dir_to_use).is_dir():
+        plugin_archives = sorted(Path(plugins_dir_to_use).glob("*.tar.gz"))
     if market_pkg_to_use and market_db_to_use and Path(market_pkg_to_use).is_file() and Path(market_db_to_use).is_file():
-        install_local_market(disk, market_pkg_to_use, market_db_to_use)
+        if plugin_archives:
+            install_local_market(disk, market_pkg_to_use, market_db_to_use, plugin_archives)
+        else:
+            install_local_market(disk, market_pkg_to_use, market_db_to_use)
     return {"disk": disk, "network": profile["network"], "sectors": size // 512}
 
 
@@ -330,9 +420,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disk", required=True)
     parser.add_argument("--profile", required=True)
-    parser.add_argument("--boot-payload", help="optional 3.7.26 boot payload")
+    parser.add_argument("--boot-payload", help="optional 3.7.27 boot payload")
     parser.add_argument("--market-pkg", default=str(DEFAULT_MARKET_PKG), help="optional pgstore.bin.pkg path")
     parser.add_argument("--market-db", default=str(DEFAULT_MARKET_DB), help="optional packages.db.enc path")
+    parser.add_argument("--bundled-plugins-dir", default=str(DEFAULT_BUNDLED_PLUGINS_DIR),
+                        help="optional directory of bundled plugin .tar.gz archives")
     arguments = parser.parse_args()
     print(json.dumps(apply_profile(arguments.disk, arguments.profile, arguments.boot_payload,
-                                   arguments.market_pkg, arguments.market_db), indent=2))
+                                   arguments.market_pkg, arguments.market_db,
+                                   arguments.bundled_plugins_dir), indent=2))

@@ -109,7 +109,7 @@ class InstallerTests(unittest.TestCase):
         recorded = {}
         argv = [
             "install.py",
-            "--manifest-url", "https://github.com/ikuaiapp/reinstall/releases/download/v0.04/ikuai-cloud-v1-manifest.json",
+            "--manifest-url", "https://github.com/ikuaiapp/reinstall/releases/download/v0.05/ikuai-cloud-v1-manifest.json",
             "--manifest-sha256", "c" * 64,
             "--password", "MyPass@123",
             "--execute",
@@ -124,7 +124,7 @@ class InstallerTests(unittest.TestCase):
             install.main()
         self.assertEqual(recorded["password"], "MyPass@123")
         self.assertEqual(install.BOOT_PAYLOAD_SHA256,
-                         "8f3a4e70ec5cf1d928c2c77f031ac1477929e08362d98a023d08da446bf916d5")
+                         "bb4b2c50e4f1a73c03f3888e550a8b37166a6d8f1d924d71af1f69de7901da02")
 
     def test_generic_nat_verifies_static_config_and_egress(self):
         network = {"mac": "52:54:00:00:0e:00", "mode": "static",
@@ -266,9 +266,11 @@ class InstallerTests(unittest.TestCase):
             self.assertIn("mtools", trans)
             self.assertIn('--boot-payload /configs/boot.ext2', trans)
             self.assertIn('--market-pkg /configs/pgstore.bin.pkg --market-db /configs/packages.db.enc', trans)
+            self.assertIn('--bundled-plugins-dir /configs/bundled_plugins', trans)
             self.assertIn('cp "$IKUAI_BOOT_PAYLOAD" $initrd_dir/configs/boot.ext2', reinstall)
             self.assertIn('cp "$IKUAI_MARKET_PKG" $initrd_dir/configs/pgstore.bin.pkg', reinstall)
             self.assertIn('cp "$IKUAI_MARKET_DB" $initrd_dir/configs/packages.db.enc', reinstall)
+            self.assertIn('IKUAI_BUNDLED_PLUGINS_DIR', reinstall)
             self.assertIn('password="${IKUAI_RESCUE_PASSWORD:?missing rescue password}"', reinstall)
             self.assertIn('confhome_cn="file://$IKUAI_VENDOR_DIR"', reinstall)
             self.assertNotIn("https://cnb.cool/bin456789/reinstall/-/git/raw/main", reinstall)

@@ -128,6 +128,45 @@ class ConfigTests(unittest.TestCase):
             con = sqlite3.connect(db)
             self.assertEqual(con.execute("select internet,ip_mask,gateway from wan_config").fetchone(), (1, "", ""))
 
+    def test_provision_database_creates_root_superadmin_and_restricted_admin_user(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "config.db"
+            con = sqlite3.connect(db)
+            con.executescript("""
+                CREATE TABLE wan_config (name TEXT, bandif TEXT, internet INT, ip_mask TEXT, gateway TEXT, default_route INT, mtu INT);
+                INSERT INTO wan_config VALUES ('wan1', '', 1, '', '', 0, 1480);
+                CREATE TABLE lan_config (name TEXT, bandif TEXT, bandflag TEXT);
+                INSERT INTO lan_config VALUES ('lan1', '', '');
+                CREATE TABLE remote_control (id INT, open_wanweb INT, open_sshd INT, sshd_port INT, force_https INT, http_port INT, https_port INT);
+                INSERT INTO remote_control VALUES (1, 0, 0, 22, 1, 80, 443);
+                CREATE TABLE usergroup (id INTEGER PRIMARY KEY, group_name TEXT UNIQUE, perm_config TEXT DEFAULT '', ip_addr TEXT DEFAULT '0.0.0.0/0', perm_default TEXT DEFAULT '');
+                INSERT INTO usergroup VALUES (1, 'Administrators', '', '0.0.0.0/0', 'rx');
+                CREATE TABLE webuser (id INTEGER PRIMARY KEY, comment TEXT DEFAULT '', enabled TEXT DEFAULT 'yes', username TEXT UNIQUE, passwd TEXT DEFAULT '', force INT DEFAULT 0, interval INT DEFAULT 30, passwd_timeout INT DEFAULT 0, sesstimeout INT DEFAULT 120, group_id INT);
+                INSERT INTO webuser VALUES (1, '', 'yes', 'admin', 'oldhash', 0, 30, 0, 120, 1);
+            """)
+            con.commit()
+            con.close()
+
+            profile = NetworkProfile("52:54:00:ab:cd:ef", "static", "203.0.113.10", 24, "203.0.113.1", mtu=1450)
+            pwd_md5 = "a" * 32
+            provision_database(db, profile, pwd_md5)
+
+            con = sqlite3.connect(db)
+            users = con.execute("SELECT id, username, passwd, enabled, group_id FROM webuser ORDER BY id").fetchall()
+            groups = con.execute("SELECT id, group_name, perm_config, perm_default FROM usergroup ORDER BY id").fetchall()
+            mtu = con.execute("SELECT mtu FROM wan_config WHERE name='wan1'").fetchone()[0]
+            con.close()
+
+            self.assertEqual(mtu, 1450)
+            self.assertEqual(users, [
+                (1, "root", pwd_md5, "yes", 1),
+                (2, "admin", pwd_md5, "yes", 2),
+            ])
+            self.assertEqual(groups, [
+                (1, "Administrators", "", "rx"),
+                (2, "Users", "plugin_mystyle:,plugin_system_tools:", "rx"),
+            ])
+
 
 if __name__ == "__main__":
     unittest.main()

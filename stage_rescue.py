@@ -135,6 +135,10 @@ def patch_reinstall(source):
         "        cp \"$IKUAI_MARKET_PKG\" $initrd_dir/configs/pgstore.bin.pkg\n"
         "        cp \"$IKUAI_MARKET_DB\" $initrd_dir/configs/packages.db.enc\n"
         "    fi\n"
+        "    if [ -n \"${IKUAI_BUNDLED_PLUGINS_DIR:-}\" ] && [ -d \"$IKUAI_BUNDLED_PLUGINS_DIR\" ]; then\n"
+        "        mkdir -p $initrd_dir/configs/bundled_plugins\n"
+        "        cp \"$IKUAI_BUNDLED_PLUGINS_DIR\"/*.tar.gz $initrd_dir/configs/bundled_plugins/ 2>/dev/null || true\n"
+        "    fi\n"
         "    printf '%s\\n' \"$IKUAI_DISK_BASENAME\" >$initrd_dir/configs/ikuai-disk\n"
         "    printf '%s\\n' \"$IKUAI_BOOT_MODE\" >$initrd_dir/configs/ikuai-boot-mode\n"
         "    printf '%s  %s\\n' \"$IKUAI_COMPRESSED_SHA256\" /tmp/ikuai.raw.gz "
@@ -281,6 +285,9 @@ def patch_trans(source):
         '    fi\n'
         '    if [ -f /configs/pgstore.bin.pkg ] && [ -f /configs/packages.db.enc ]; then\n'
         '        set -- "$@" --market-pkg /configs/pgstore.bin.pkg --market-db /configs/packages.db.enc\n'
+        '    fi\n'
+        '    if [ -d /configs/bundled_plugins ]; then\n'
+        '        set -- "$@" --bundled-plugins-dir /configs/bundled_plugins\n'
         '    fi\n'
         '    python3 /configs/apply_profile.py "$@"\n'
         '    sync\n'

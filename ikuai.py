@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 LAN_UNBOUND = ",".join(["00:00:00:00:00:00"] * 8)
+ADMIN_USERGROUP_ID = 2
+ADMIN_USERGROUP_NAME = "Users"
+ADMIN_PERM_CONFIG = "plugin_mystyle:,plugin_system_tools:"
+ADMIN_PERM_DEFAULT = "rx"
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,8 @@ def provision_database(path, profile, password_md5, http_port=88, https_port=448
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("source config.db failed integrity check")
         wan_cols = {row[1] for row in con.execute("PRAGMA table_info(wan_config)")}
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        webuser_cols = {row[1] for row in con.execute("PRAGMA table_info(webuser)")}
         with con:
             updates = [
                 ("UPDATE wan_config SET bandif=?,internet=?,ip_mask=?,gateway=?,default_route=0 WHERE name='wan1'",
@@ -101,13 +107,37 @@ def provision_database(path, profile, password_md5, http_port=88, https_port=448
                 ("UPDATE lan_config SET bandif=?,bandflag='' WHERE name='lan1'", (LAN_UNBOUND,)),
                 ("UPDATE remote_control SET open_wanweb=1,open_sshd=1,sshd_port=22,force_https=0,http_port=?,https_port=? WHERE id=1",
                  (http_port, https_port)),
-                ("UPDATE webuser SET passwd=? WHERE username='admin' AND enabled='yes'", (password_md5,)),
             ]
             if profile.mtu is not None and "mtu" in wan_cols:
                 updates.append(("UPDATE wan_config SET mtu=? WHERE name='wan1'", (profile.mtu,)))
             for statement, args in updates:
                 if con.execute(statement, args).rowcount != 1:
                     raise ValueError(f"unexpected config row count: {statement.split()[1]}")
+
+            if "usergroup" in tables and "group_id" in webuser_cols and "id" in webuser_cols:
+                con.execute(
+                    "INSERT OR REPLACE INTO usergroup (id, group_name, perm_config, ip_addr, perm_default) "
+                    "VALUES (?, ?, ?, '0.0.0.0/0', ?)",
+                    (ADMIN_USERGROUP_ID, ADMIN_USERGROUP_NAME, ADMIN_PERM_CONFIG, ADMIN_PERM_DEFAULT),
+                )
+                if con.execute(
+                    "UPDATE webuser SET username='root', enabled='yes', passwd=?, group_id=1 WHERE id=1",
+                    (password_md5,),
+                ).rowcount != 1:
+                    raise ValueError("unexpected config row count: webuser")
+                con.execute("DELETE FROM webuser WHERE username='admin' AND id != 2")
+                con.execute(
+                    "INSERT OR REPLACE INTO webuser "
+                    "(id, comment, enabled, username, passwd, force, interval, passwd_timeout, sesstimeout, group_id) "
+                    "VALUES (2, '', 'yes', 'admin', ?, 0, 30, 0, 120, ?)",
+                    (password_md5, ADMIN_USERGROUP_ID),
+                )
+            else:
+                if con.execute(
+                    "UPDATE webuser SET passwd=? WHERE username='admin' AND enabled='yes'",
+                    (password_md5,),
+                ).rowcount != 1:
+                    raise ValueError("unexpected config row count: webuser")
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("provisioned config.db failed integrity check")
     finally:

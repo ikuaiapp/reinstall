@@ -11,6 +11,22 @@ This repository follows a strict incremental release versioning policy:
 
 ---
 
+## [0.05] - 2026-12-25
+
+### iKuai 3.7.27 + Plugin Store 2.5.0 Integration
+- Upgraded target iKuai firmware base from `3.7.26` to **`3.7.27` (`Build202611271847`)** and upgraded `02.pgstore` to **`2.5.0`**:
+  - `boot.ext2` (SHA-256 `bb4b2c50e4f1a73c03f3888e550a8b37166a6d8f1d924d71af1f69de7901da02`, 50 MiB): extracted from `iKuai8_x64_3.7.27_plugin-store_2.5.0.bin`.
+  - `pgstore.bin.pkg` (version `2.5.0`, SHA-256 `5d95fcf6138ef042260662aba1fb3361aab09b196d641a2e6f9756db61f38474`) & `packages.db.enc` (SHA-256 `0937e15a52402b40531aa9eb8ecebe08f93ac9839433c1250f5363558a60d158`): adds per-plugin RBAC filtering for both online and installed marketplace lists, super-admin-only offline `.tar.gz` upload & backup cleanup, and preserves `iksshd` root SSH account.
+
+### Pre-Bundled Plugins (`mystyle` + `system-tools`)
+- Bundled `mystyle` (`v0.07`) and `system-tools` (`v1.2.0`) under `bundled_plugins/` and updated `install.py`, `stage_rescue.py`, and `apply_profile.py` to extract them directly into Partition 5 (`/etc/log/app_dir/`).
+- On first boot, `boot_apps.sh` automatically installs both plugins (`mystyle` immediately applies its default OEM branding & `auto` theme) and runs `rbac_guard.sh --sync`.
+
+### Dual-Account RBAC Provisioning
+- Updated `ikuai.py` (`provision_database()`) to rename super-admin (`id=1`, `group_id=1`) to `root` and create customer-facing `admin` (`id=2`, `group_id=2`, `Users`) with `perm_config = 'plugin_mystyle:,plugin_system_tools:'` and `perm_default = 'rx'` (hiding `mystyle` and `system-tools` from `admin` while keeping new plugins/features readable & writable and allowing `admin` to manage its own password).
+- Kept installation console output (`show_dd_tips`) strictly limited to `admin` login information.
+- Incremented `VERSION` to `0.05`.
+
 ## [0.04] - 2026-12-09
 
 ### Plugin Store 2.4.0 & Generic Cloud 1:1 NAT / VPC MTU Support

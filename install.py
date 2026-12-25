@@ -350,7 +350,7 @@ def require_web_password(explicit_password=None):
     return first
 
 
-BOOT_PAYLOAD_SHA256 = "8f3a4e70ec5cf1d928c2c77f031ac1477929e08362d98a023d08da446bf916d5"
+BOOT_PAYLOAD_SHA256 = "bb4b2c50e4f1a73c03f3888e550a8b37166a6d8f1d924d71af1f69de7901da02"
 BOOT_PAYLOAD_SIZE = 52428800
 
 
@@ -387,8 +387,15 @@ def resolve_local_market(market_pkg=None, market_db=None):
     return None, None
 
 
+def resolve_bundled_plugins(plugins_dir=None):
+    directory = Path(plugins_dir) if plugins_dir else HERE / "bundled_plugins"
+    if directory.is_dir() and any(directory.glob("*.tar.gz")):
+        return directory
+    return None
+
+
 def execute(preview, image_url, image, password, boot_payload=None,
-            market_pkg=None, market_db=None):
+            market_pkg=None, market_db=None, bundled_plugins_dir=None):
     if os.geteuid() != 0:
         raise PermissionError("--execute requires root")
     rescue_password = password
@@ -396,6 +403,7 @@ def execute(preview, image_url, image, password, boot_payload=None,
     if boot_payload is None:
         boot_payload = resolve_boot_payload()
     resolved_pkg, resolved_db = resolve_local_market(market_pkg, market_db)
+    resolved_plugins_dir = resolve_bundled_plugins(bundled_plugins_dir)
     with tempfile.TemporaryDirectory(prefix="ikuai-vps-stage-") as directory:
         root = Path(directory)
         vendor = stage(root / "vendor")
@@ -410,6 +418,8 @@ def execute(preview, image_url, image, password, boot_payload=None,
         if resolved_pkg and resolved_db:
             payload["market_pkg"] = "/configs/pgstore.bin.pkg"
             payload["market_db"] = "/configs/packages.db.enc"
+        if resolved_plugins_dir:
+            payload["bundled_plugins_dir"] = "/configs/bundled_plugins"
         profile.write_text(json.dumps(payload))
         profile.chmod(0o600)
         env = os.environ.copy()
@@ -427,6 +437,8 @@ def execute(preview, image_url, image, password, boot_payload=None,
         if resolved_pkg and resolved_db:
             env["IKUAI_MARKET_PKG"] = str(resolved_pkg)
             env["IKUAI_MARKET_DB"] = str(resolved_db)
+        if resolved_plugins_dir:
+            env["IKUAI_BUNDLED_PLUGINS_DIR"] = str(resolved_plugins_dir)
         print("Rescue will reboot once, download and verify the image, write the selected disk, "
               "configure WAN/Web, then reboot. A failure leaves rescue SSH active.", flush=True)
         subprocess.run(["bash", str(vendor / "reinstall.sh"), "dd", "--img", image_url,

@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from apply_profile import (apply_iksshd_to_files, apply_profile, check_layout, disk_size, ensure_partition_device,
                            expand_partitions, install_local_market,
                            provision_identity, replace_config, stable_partition_device, upgrade_boot,
-                           write_local_market_to_log_ext4)
+                           write_bundled_plugins_to_log_ext4, write_local_market_to_log_ext4)
 
 
 class ApplyProfileTests(unittest.TestCase):
@@ -180,12 +180,14 @@ class ApplyProfileTests(unittest.TestCase):
                  patch("apply_profile.provision_identity"), \
                  patch("apply_profile.replace_config"), \
                  patch("apply_profile.expand_partitions"), \
-                 patch("apply_profile.install_local_market", side_effect=lambda d, p, db: market.update(pkg=p, db=db)):
+                 patch("apply_profile.install_local_market", side_effect=lambda d, p, db, plugins=(): market.update(pkg=p, db=db, plugins=plugins)):
                 result = apply_profile("/dev/vda", str(profile_file))
                 self.assertEqual(upgraded["payload"], str(boot_payload))
                 self.assertEqual(upgraded["mode"], "bios")
                 self.assertTrue(str(market["pkg"]).endswith("pgstore.bin.pkg"))
                 self.assertTrue(str(market["db"]).endswith("packages.db.enc"))
+                self.assertEqual(sorted(p.name for p in market["plugins"]),
+                                 ["mystyle.tar.gz", "system-tools.tar.gz"])
 
     def test_write_local_market_to_log_ext4(self):
         repo = Path(__file__).resolve().parents[1]
@@ -254,9 +256,33 @@ class ApplyProfileTests(unittest.TestCase):
             self.assertEqual(pmd_file.read_text(), "01\n")
             self.assertIn("iksshd:", acc_file.read_text())
 
-    def test_bundled_market_package_is_240_with_rbac_online_hub_auth_and_iksshd(self):
+    def test_write_bundled_plugins_to_log_ext4(self):
         repo = Path(__file__).resolve().parents[1]
-        self.assertEqual((repo / "VERSION").read_text().strip(), "0.04")
+        archives = sorted((repo / "bundled_plugins").glob("*.tar.gz"))
+        self.assertEqual([p.name for p in archives], ["mystyle.tar.gz", "system-tools.tar.gz"])
+        with tempfile.TemporaryDirectory() as tmp:
+            log_img = Path(tmp) / "log.ext4"
+            log_img.write_bytes(b"\0" * (16 * 1024 * 1024))
+            subprocess.run(["/sbin/mkfs.ext4", "-F", "-q", str(log_img)], check=True)
+            write_bundled_plugins_to_log_ext4(log_img, archives)
+            for rel in (
+                "/app_dir/mystyle/install.sh",
+                "/app_dir/mystyle/html/metadata.json",
+                "/app_dir/mystyle/script/apply.sh",
+                "/app_dir/system-tools/install.sh",
+                "/app_dir/system-tools/html/metadata.json",
+            ):
+                stat_out = subprocess.check_output(
+                    ["/sbin/debugfs", "-R", f"stat {rel}", str(log_img)],
+                    text=True, stderr=subprocess.DEVNULL,
+                )
+                self.assertIn("Inode:", stat_out, f"missing {rel}")
+                if rel.endswith(".sh"):
+                    self.assertIn("Mode:  0755", stat_out, f"expected 0755 on {rel}")
+
+    def test_bundled_market_package_is_250_with_rbac_online_hub_auth_and_iksshd(self):
+        repo = Path(__file__).resolve().parents[1]
+        self.assertEqual((repo / "VERSION").read_text().strip(), "0.05")
         pkg = repo / "pgstore.bin.pkg"
         db = repo / "packages.db.enc"
         dec_pkg = subprocess.run(
@@ -267,7 +293,7 @@ class ApplyProfileTests(unittest.TestCase):
         self.assertGreater(gz_off, 0)
         with tarfile.open(fileobj=io.BytesIO(dec_pkg[gz_off:]), mode="r:gz") as tf:
             names = set(tf.getnames())
-            self.assertEqual(tf.extractfile("version").read().decode().strip(), "2.4.0")
+            self.assertEqual(tf.extractfile("version").read().decode().strip(), "2.5.0")
             self.assertIn("plugin_rbac.lua", names)
             self.assertIn("rbac_guard.lua", names)
             self.assertIn("rbac_guard.sh", names)
@@ -283,7 +309,7 @@ class ApplyProfileTests(unittest.TestCase):
             input=db.read_bytes(), check=True, capture_output=True,
         ).stdout
         entries = json.loads(dec_db.decode())
-        self.assertEqual(entries[0]["version"], "2.4.0")
+        self.assertEqual(entries[0]["version"], "2.5.0")
         self.assertEqual(entries[0]["md5"], hashlib.md5(pkg.read_bytes()).hexdigest())
 
 
