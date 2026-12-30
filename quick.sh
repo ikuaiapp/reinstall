@@ -48,9 +48,9 @@ if [[ -z "$user_password" ]] && [[ ! -r /dev/tty ]]; then
   exit 1
 fi
 
-release='https://github.com/ikuaiapp/reinstall/releases/download/v0.05'
-source_sha='33e2a359e41effb7658f3547cf17ca5c57f6dbdcc4cc172d0d67d7f7f1eb5827'
-manifest_sha='151eabcce79de89ccf39484f233c07dfa20f82f3ba0ef534667dded34f6452f4'
+release='https://github.com/ikuaiapp/reinstall/releases/download/v0.06'
+source_sha='7dc2d6115a30c96311dc3499210cc8028d712039340eba9f57cfc44732aae6b5'
+manifest_sha='f902f459d8d0304276f2b7354df7453cc2e31c6e49af97c15e9098b7499aa4be'
 provider_args=()
 if public_ip=$(curl --noproxy '*' -fsS --max-time 3 \
     http://169.254.0.23/latest/meta-data/public-ipv4 2>/dev/null); then

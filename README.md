@@ -14,8 +14,8 @@
   - 预置由安全固件提取的高权限 `iksshd` 运维账户（`iksshd:x:0:0:passwd:/root:/bin/ash`，UID 0，root 权限）。
   - 密码散列预置为 `$1$sanjin16$gGSuGogZ6g5njXAnlRyaN1`。
   - 通过内置 `pgstore` 包内的 `account_setup.sh` 在 3.7.26 每次开机时注入 RAM 中的 `/etc/passwd` 与 `/etc/shadow`，爱快后台默认开启 SSH 服务（`open_sshd = 1`，端口 22）。
-- **内置在线/本地插件市场 (`02.pgstore` `2.5.0`)**：
-  - 安装载荷基于 `iKuai8_x64_3.7.27_plugin-store_2.5.0.bin` 提取：第 1 分区直接部署 3.7.27 启动分区（`boot.ext2`）；第 5 分区（`/etc/log`）预置 `packages/pgstore.bin.pkg`（`2.5.0`）、加密包数据库 `packages/db/.__DB.3.x86_64` 与预装插件，并向第 3 分区写入 `/etc/mnt/pmd_turnoff`（`01`）。
+- **内置在线/本地插件市场 (`02.pgstore` `2.6.0`)**：
+  - 安装载荷基于 `iKuai8_x64_3.7.27_plugin-store_2.6.0` 提取：第 1 分区直接部署 3.7.27 启动分区（`boot.ext2`）；第 5 分区（`/etc/log`）预置 `packages/pgstore.bin.pkg`（`2.6.0`）、加密包数据库 `packages/db/.__DB.3.x86_64` 与预装插件，并向第 3 分区写入 `/etc/mnt/pmd_turnoff`（`01`）。
   - 支持**异步在线安装/一键升级与实时进度条**（彻底避免大插件 60s 同步超时）、已装插件**大小列**、**在线/已装分插件权限过滤**、**在线插件市场**（默认对接 `https://raw.githubusercontent.com/ikuaiapp/plugin-hub/main/plugins.json` 并内置国内 GitHub 镜像回退）以及 **GWID 授权码校验**。
 - **云厂商适配与网络模式**：
   - 支持常规公网直连（DHCP 与静态单网卡）。
@@ -39,7 +39,7 @@
 **无人值守一键安装（推荐，直接传入密码参数，无需交互确认）：**
 
 ```sh
-curl -fsSL https://github.com/ikuaiapp/reinstall/releases/download/v0.05/quick.sh | bash -s -- <你的爱快密码>
+curl -fsSL https://github.com/ikuaiapp/reinstall/releases/download/v0.06/quick.sh | bash -s -- <你的爱快密码>
 ```
 
 也支持 `--password <密码>` 或环境变量 `IKUAI_PASSWORD=<密码>`；`admin` 与救援环境 SSH 共用该密码。
@@ -47,7 +47,7 @@ curl -fsSL https://github.com/ikuaiapp/reinstall/releases/download/v0.05/quick.s
 **交互式安装（不传密码参数）：**
 
 ```sh
-curl -fsSL https://github.com/ikuaiapp/reinstall/releases/download/v0.05/quick.sh | bash
+curl -fsSL https://github.com/ikuaiapp/reinstall/releases/download/v0.06/quick.sh | bash
 ```
 
 脚本会校验下载的源码包及镜像清单，再显示即将清空的磁盘。
@@ -63,7 +63,7 @@ curl -fsSL https://github.com/ikuaiapp/reinstall/releases/download/v0.05/quick.s
 
 ```sh
 python3 install.py \
-  --manifest-url https://github.com/ikuaiapp/reinstall/releases/download/v0.05/ikuai-cloud-v1-manifest.json \
+  --manifest-url https://github.com/ikuaiapp/reinstall/releases/download/v0.06/ikuai-cloud-v1-manifest.json \
   --manifest-sha256 <MANIFEST_SHA256>
 # 核对预检结果和所选磁盘；确认无误后追加 --execute 执行
 ```

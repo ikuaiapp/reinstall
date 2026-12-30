@@ -11,6 +11,15 @@ This repository follows a strict incremental release versioning policy:
 
 ---
 
+## [0.06] - 2026-12-31
+
+### Plugin Store 2.6.0 Integration
+- Upgraded `02.pgstore` payloads from `2.5.0` to **`2.6.0`** (on iKuai `3.7.27` `Build202611271847`):
+  - `boot.ext2` (SHA-256 `608e79901950e13e3336b1d0721642b2d97530aa54680409b675d9164c78307a`, 50 MiB): extracted from `iKuai8_x64_3.7.27_plugin-store_2.6.0_debug.bin`.
+  - `pgstore.bin.pkg` (version `2.6.0`, SHA-256 `9326c42bbc348fec3d35fd95a1c348dfc4d5173f33d6f0431686a9ef9489b781`) & `packages.db.enc` (SHA-256 `303bcec801426378afbc987dbf34a37870ea50340a73bbe4059ad7e325aa66ae`): brings unified multi-architecture runtime support, dormant loopback-only `/_ik_local_takeover` session hook for companion remote-control plugins, per-plugin RBAC filtering, and `iksshd` preservation.
+- Retained pre-bundled `mystyle` (`v0.07`) + `system-tools` (`v1.2.0`) and dual-account RBAC (`root` super-admin + `admin` customer account with `mystyle`/`system-tools` hidden and `perm_default='rx'`).
+- Incremented `VERSION` to `0.06` and updated `quick.sh`, `ikuai-cloud-v1-manifest.json`, `SHA256SUMS`, and unit tests.
+
 ## [0.05] - 2026-12-25
 
 ### iKuai 3.7.27 + Plugin Store 2.5.0 Integration

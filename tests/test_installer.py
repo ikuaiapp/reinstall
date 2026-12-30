@@ -109,7 +109,7 @@ class InstallerTests(unittest.TestCase):
         recorded = {}
         argv = [
             "install.py",
-            "--manifest-url", "https://github.com/ikuaiapp/reinstall/releases/download/v0.05/ikuai-cloud-v1-manifest.json",
+            "--manifest-url", "https://github.com/ikuaiapp/reinstall/releases/download/v0.06/ikuai-cloud-v1-manifest.json",
             "--manifest-sha256", "c" * 64,
             "--password", "MyPass@123",
             "--execute",
@@ -124,7 +124,7 @@ class InstallerTests(unittest.TestCase):
             install.main()
         self.assertEqual(recorded["password"], "MyPass@123")
         self.assertEqual(install.BOOT_PAYLOAD_SHA256,
-                         "bb4b2c50e4f1a73c03f3888e550a8b37166a6d8f1d924d71af1f69de7901da02")
+                         "608e79901950e13e3336b1d0721642b2d97530aa54680409b675d9164c78307a")
 
     def test_generic_nat_verifies_static_config_and_egress(self):
         network = {"mac": "52:54:00:00:0e:00", "mode": "static",

@@ -15,7 +15,7 @@
   "upgrade": {
     "boot_payload": {
       "filename": "boot.ext2",
-      "sha256": "bb4b2c50e4f1a73c03f3888e550a8b37166a6d8f1d924d71af1f69de7901da02",
+      "sha256": "608e79901950e13e3336b1d0721642b2d97530aa54680409b675d9164c78307a",
       "target_version": "3.7.27"
     }
   }
